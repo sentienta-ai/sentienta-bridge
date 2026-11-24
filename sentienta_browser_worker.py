@@ -757,11 +757,10 @@ class BrowserWorker:
         delegation_id = str(args.get("delegation_id") or "").strip() or "view_app"
         folder = (self.screenshot_root / "app_tour").resolve()
         folder.mkdir(parents=True, exist_ok=True)
-        prefix = "CognitoIdentityServiceProvider." + str(sign_in.get("clientId")) + "."
-        user_prefix = prefix + str(sign_in.get("username")) + "."
-        storage = {prefix + "LastAuthUser": sign_in.get("username"), user_prefix + "idToken": sign_in.get("idToken"),
-                   user_prefix + "accessToken": sign_in.get("accessToken"),
-                   user_prefix + "refreshToken": sign_in.get("refreshToken"), user_prefix + "clockDrift": "0"}
+        # The tab's own sign-in, as the app keeps it after a hosted (Google) sign-in. The
+        # stored-user route would check the access token's scopes, which a hosted
+        # sign-in's renewal does not carry, and sign the page out.
+        storage = {"idToken": sign_in.get("idToken"), "refreshToken": sign_in.get("refreshToken")}
         pages = []
         for url in urls:
             session_id = ""
@@ -776,7 +775,7 @@ class BrowserWorker:
                                             "allow_localhost": origin.startswith("http://")})
                 session_id = str(opened.get("browser_session_id") or "")
                 session = self._session({"browser_session_id": session_id})
-                self._evaluate(session, "((items) => { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, String(v)); return true; })("
+                self._evaluate(session, "((items) => { for (const [k, v] of Object.entries(items)) sessionStorage.setItem(k, String(v)); return true; })("
                                + json.dumps(storage) + ")")
                 session.connection.call("Emulation.setDeviceMetricsOverride",
                                         {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
@@ -785,7 +784,10 @@ class BrowserWorker:
                 page = self.browser_read_page({"browser_session_id": session_id, "delegation_id": delegation_id,
                                                "max_chars": 14000, "settle_seconds": 30,
                                                "stable_seconds": 4})
-                signed_in = bool(self._evaluate(session, "Boolean(sessionStorage.getItem('idToken'))"))
+                # Signed in: the tab holds a sign-in and no sign-in form is on screen.
+                signed_in = bool(self._evaluate(session, "Boolean(sessionStorage.getItem('idToken')) && ![...document.querySelectorAll("
+                                                "'input[type=password]')].some(el => { const r = el.getBoundingClientRect(); "
+                                                "return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; })"))
                 captured = session.connection.call("Page.captureScreenshot", {"format": "jpeg", "quality": 80,
                                                                                "fromSurface": True, "captureBeyondViewport": False})
                 name = re.sub(r"[^A-Za-z0-9]+", "-", (urlparse(target).fragment or "home"))[:60].strip("-") or "home"
