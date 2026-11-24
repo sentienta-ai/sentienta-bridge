@@ -94,7 +94,8 @@ class OwnerSession:
     def pending_queues(self, id_token: str) -> List[Dict[str, str]]:
         response = self._post(self.v3_endpoint,
                               headers={"Content-Type": "application/json", "Authorization": f"Bearer {id_token}"},
-                              data=json.dumps({"type": "v3GetPurposeBridgeRegistration", "includePursuit": True}),
+                              data=json.dumps({"type": "v3GetPurposeBridgeRegistration", "includePursuit": True,
+                                               "bridgeCheckIn": True}),  # tells Sentienta this Bridge is running
                               timeout=REQUEST_TIMEOUT)
         if response.status_code != 200:
             raise RuntimeError(f"v3 work discovery failed ({response.status_code}).")

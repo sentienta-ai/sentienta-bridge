@@ -59,6 +59,7 @@ class OwnerSessionTests(unittest.TestCase):
         self.assertIn(("agent-task:wr_v3_read_1", "brq_1"), queues)
         self.assertEqual(existing.auth_headers, {"Authorization": "Bearer " + token(5_000)})
         self.assertEqual(self.calls[-1][1]["Authorization"], "Bearer " + token(5_000))
+        self.assertTrue(self.calls[-1][2]["bridgeCheckIn"])
         # Discovery is paced: an immediate second call does nothing.
         self.assertEqual(bs.maintain(queues, threading.Lock(), None, None, log=lambda m: None, now=1_001), 0)
         # Once v3 stops listing the queue, it is retired after the grace period.
