@@ -133,6 +133,15 @@ class SiteBrowser(BrowserWorker):
         output.write_bytes(base64.b64decode(str(captured.get("data") or "")))
         return str(output)
 
+    def _refused(self, session_id: str) -> int:
+        """The page's HTTP status when the site refused it (4xx/5xx), else 0."""
+        session = self._session({"browser_session_id": session_id})
+        try:
+            status = int(self._evaluate(session, "(performance.getEntriesByType('navigation')[0] || {}).responseStatus || 0") or 0)
+        except (BrowserWorkerError, TypeError, ValueError):
+            return 0
+        return status if status >= 400 else 0
+
     def _signed_out(self, session_id: str) -> bool:
         session = self._session({"browser_session_id": session_id})
         return bool(self._evaluate(session, "[...document.querySelectorAll('input[type=password]')].some(el => { "
@@ -160,6 +169,11 @@ class SiteBrowser(BrowserWorker):
                 session_id = self._open(target, approved, delegation_id)
                 page = self.browser_read_page({"browser_session_id": session_id, "max_chars": 14000,
                                                "settle_seconds": 20, "stable_seconds": 3})
+                refused = self._refused(session_id)
+                if refused:
+                    # Some sites refuse automated browsers outright; that is reported, never worked around.
+                    raise BrowserWorkerError(f"{approved} refused the Bridge's browser (HTTP {refused}). Some sites do not "
+                                             "allow automated browsers; use a step the owner does in their own browser.")
                 signed_out = self._signed_out(session_id)
                 shot = self._shot(session_id, site_host(target) + "-" + (urlparse(target).path or "home"))
                 form = self._form(session_id)
@@ -206,6 +220,8 @@ class SiteBrowser(BrowserWorker):
         try:
             session_id = self._open(target, approved, delegation_id)
             self.browser_read_page({"browser_session_id": session_id, "max_chars": 1000, "settle_seconds": 15, "stable_seconds": 2})
+            if self._refused(session_id):
+                raise BrowserWorkerError(f"{approved} refused the Bridge's browser (HTTP {self._refused(session_id)}); nothing was filled or submitted.")
             if self._signed_out(session_id):
                 raise BrowserWorkerError(f"Signed out of {approved}. Ask the owner to sign in to it again.")
             session = self._session({"browser_session_id": session_id})
@@ -237,6 +253,8 @@ class SiteBrowser(BrowserWorker):
         try:
             session_id = self._open(target, approved, delegation_id)
             self.browser_read_page({"browser_session_id": session_id, "max_chars": 1000, "settle_seconds": 15, "stable_seconds": 2})
+            if self._refused(session_id):
+                raise BrowserWorkerError(f"{approved} refused the Bridge's browser (HTTP {self._refused(session_id)}); nothing was filled or submitted.")
             if self._signed_out(session_id):
                 raise BrowserWorkerError(f"Signed out of {approved}. Ask the owner to sign in to it again.")
             session = self._session({"browser_session_id": session_id})
