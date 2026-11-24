@@ -37,9 +37,9 @@ SUPPORTED_BROWSER_TOOLS = {
     "browser.inspect_form",
     "browser.read_page",
     "browser.read_url",
-    "browser.view_app",
     "browser.site_sign_in",
     "browser.site_view",
+    "browser.site_walk",
     "browser.site_prepare",
     "browser.site_submit",
     "browser.site_list",
@@ -239,7 +239,7 @@ _INSPECT_SCRIPT = r"""
     el.setAttribute('data-sentienta-submit-ref', ref);
     return {index, ref, label: clean(el.innerText || el.value || el.getAttribute('aria-label') || 'Submit'), disabled: !!el.disabled};
   });
-  const navigation = all('a[href], button, [role="button"]').filter(el => visible(el) && !el.disabled && !isSubmit(el)).map((el, index) => {
+  const navigation = all('a[href], button, [role="button"], [role="tab"], [role="menuitem"], [role="link"]').filter(el => visible(el) && !el.disabled && !isSubmit(el)).map((el, index) => {
     const href = el.tagName.toLowerCase() === 'a' ? String(el.href || '') : '';
     let destinationOrigin = '';
     try { destinationOrigin = href ? new URL(href, location.href).origin : ''; } catch (_) {}
@@ -734,77 +734,6 @@ class BrowserWorker:
                               "text": page.get("text"), "textLength": page.get("text_length"),
                               "textTruncated": page.get("text_truncated"),
                               "links": (page.get("links") or [])[:150], "images": (page.get("images") or [])[:20]})
-            except BrowserWorkerError as error:
-                pages.append({"url": str(url), "ok": False, "error": str(error)[:300]})
-            finally:
-                if session_id:
-                    try:
-                        self.browser_close({"browser_session_id": session_id, "delegation_id": delegation_id, "delete_profile": True})
-                    except BrowserWorkerError:
-                        pass
-        return {"ok": True, "pages": pages}
-
-    def browser_view_app(self, args: Dict[str, object]) -> Dict[str, object]:
-        """Look only: view the owner's own signed-in app pages, read them and save screenshots.
-
-        Each page opens in a short-lived, out-of-sight profile signed in as the owner
-        and deleted afterwards. Nothing is clicked, typed or submitted, and the page
-        cannot leave the app's own origin. Screenshots stay on this computer; the
-        result names where they were saved.
-        """
-        urls = args.get("urls")
-        if not isinstance(urls, list) or not 1 <= len(urls) <= 3:
-            raise BrowserWorkerError("urls must list one to three app page addresses.")
-        sign_in = args.get("_owner_sign_in")
-        origins = {str(o).rstrip("/") for o in args.get("_app_origins") or []}
-        if not isinstance(sign_in, dict) or not origins:
-            raise BrowserWorkerError("The owner's sign-in is not available to this Bridge; pair it from the Sentienta page.")
-        delegation_id = str(args.get("delegation_id") or "").strip() or "view_app"
-        folder = (self.screenshot_root / "app_tour").resolve()
-        folder.mkdir(parents=True, exist_ok=True)
-        # The tab's own sign-in, as the app keeps it after a hosted (Google) sign-in. The
-        # stored-user route would check the access token's scopes, which a hosted
-        # sign-in's renewal does not carry, and sign the page out.
-        storage = {"idToken": sign_in.get("idToken"), "refreshToken": sign_in.get("refreshToken")}
-        pages = []
-        for url in urls:
-            session_id = ""
-            try:
-                target = _validate_url(url, allow_localhost=True)
-                origin = _origin_for_url(target)
-                if origin not in origins:
-                    raise BrowserWorkerError(f"Only the owner's own app pages can be viewed ({', '.join(sorted(origins))}).")
-                # Sign-in storage is set on a light same-origin page that does not run the
-                # app, so the app's first load already finds the owner signed in.
-                opened = self.browser_open({"delegation_id": delegation_id, "url": origin + str(args.get("_storage_page") or "/images/sentienta_logo_green.png"),
-                                            "allow_localhost": origin.startswith("http://")})
-                session_id = str(opened.get("browser_session_id") or "")
-                session = self._session({"browser_session_id": session_id})
-                self._evaluate(session, "((items) => { for (const [k, v] of Object.entries(items)) sessionStorage.setItem(k, String(v)); return true; })("
-                               + json.dumps(storage) + ")")
-                session.connection.call("Emulation.setDeviceMetricsOverride",
-                                        {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
-                session.connection.call("Page.navigate", {"url": target})
-                time.sleep(1.0)
-                page = self.browser_read_page({"browser_session_id": session_id, "delegation_id": delegation_id,
-                                               "max_chars": 14000, "settle_seconds": 30,
-                                               "stable_seconds": 4})
-                # Signed in: the tab holds a sign-in and no sign-in form is on screen.
-                signed_in = bool(self._evaluate(session, "Boolean(sessionStorage.getItem('idToken')) && ![...document.querySelectorAll("
-                                                "'input[type=password]')].some(el => { const r = el.getBoundingClientRect(); "
-                                                "return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; })"))
-                captured = session.connection.call("Page.captureScreenshot", {"format": "jpeg", "quality": 80,
-                                                                               "fromSurface": True, "captureBeyondViewport": False})
-                name = re.sub(r"[^A-Za-z0-9]+", "-", (urlparse(target).fragment or "home"))[:60].strip("-") or "home"
-                output = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}.jpg"
-                output.write_bytes(base64.b64decode(str(captured.get("data") or "")))
-                if not signed_in:
-                    raise BrowserWorkerError("The page did not accept the Bridge's sign-in (screenshot: " + str(output)
-                                             + "); pair the Bridge again from the Sentienta page.")
-                pages.append({"url": target, "ok": True, "finalURL": page.get("url"), "title": page.get("title"),
-                              "text": page.get("text"), "textLength": page.get("text_length"),
-                              "textTruncated": page.get("text_truncated"), "screenshotPath": str(output),
-                              "links": [l for l in (page.get("links") or []) if str(l.get("href") or "").startswith(origin)][:80]})
             except BrowserWorkerError as error:
                 pages.append({"url": str(url), "ok": False, "error": str(error)[:300]})
             finally:

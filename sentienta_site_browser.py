@@ -285,5 +285,87 @@ class SiteBrowser(BrowserWorker):
         finally:
             self._close(session_id, delegation_id)
 
+    # Controls the team never clicks while walking a site, by their visible label.
+    ACTION_WORDS = re.compile(
+        r"\b(delete|remove|erase|discard|send|submit|post|publish|share|invite|pay|purchase|buy|order|checkout|"
+        r"check out|subscribe|unsubscribe|confirm|approve|accept|agree|decline|reject|cancel|close account|"
+        r"deactivate|archive|transfer|withdraw|deposit|donate|book|reserve|sign out|log out|logout|sign off|"
+        r"save|apply|update|edit|reset|clear|upload|import|export|download|install|connect|disconnect|start|stop|"
+        r"run|retry|enable|disable|turn on|turn off|add to cart|place)\b", re.I)
+    MAX_WALK_STEPS = 8
+
+    def _choices(self, schema: dict) -> List[dict]:
+        return [{"label": a["label"], "kind": a["kind"]} for a in schema.get("navigation_actions") or []
+                if a.get("label") and not self.ACTION_WORDS.search(a["label"])][:80]
+
+    def browser_site_walk(self, args: Dict[str, object]) -> Dict[str, object]:
+        """Walk an approved site the way a visitor does: open a page, then click links,
+        tabs, menus and buttons by their visible label, with a screenshot and the page
+        text at every step. Never types, never presses a form's submit button, never
+        leaves the approved site, and never clicks a control whose label is an action
+        (delete, send, pay, publish, confirm, sign out and the like)."""
+        delegation_id = str(args.get("delegation_id") or "site_walk")
+        target = _validate_url(args.get("url"), allow_localhost=self.allow_localhost)
+        approved = self._approved_host(target)
+        steps = args.get("steps") or []
+        if not isinstance(steps, list) or len(steps) > self.MAX_WALK_STEPS:
+            raise BrowserWorkerError(f"steps must list up to {self.MAX_WALK_STEPS} labels to click.")
+        session_id = ""
+        trail = []
+        try:
+            session_id = self._open(target, approved, delegation_id)
+            session = self._session({"browser_session_id": session_id})
+
+            def capture(label: str) -> dict:
+                page = self.browser_read_page({"browser_session_id": session_id, "max_chars": 6000,
+                                               "settle_seconds": 20, "stable_seconds": 3})
+                refused = self._refused(session_id)
+                schema = self._inspect(session)
+                return {"url": page.get("url"), "title": page.get("title"), "text": page.get("text"),
+                        "textTruncated": page.get("text_truncated"),
+                        "screenshotPath": self._shot(session_id, approved + "-" + label),
+                        "signInNeeded": self._signed_out(session_id), "choices": self._choices(schema),
+                        **({"refusedHTTP": refused} if refused else {})}
+
+            first = capture("start")
+            trail.append({"step": "open", "target": target, **first})
+            if first.get("refusedHTTP"):
+                raise BrowserWorkerError(f"{approved} refused the Bridge's browser (HTTP {first['refusedHTTP']}).")
+            for index, raw in enumerate(steps, 1):
+                wanted = str(raw.get("click") if isinstance(raw, dict) else raw or "").strip()
+                if not wanted:
+                    continue
+                if self.ACTION_WORDS.search(wanted):
+                    trail.append({"step": index, "click": wanted, "skipped": "That control's label is an action; walks only look around."})
+                    break
+                schema = self._inspect(session)
+                options = [a for a in schema.get("navigation_actions") or [] if a.get("label")]
+                low = wanted.lower()
+                action = (next((a for a in options if a["label"].strip().lower() == low), None)
+                          or next((a for a in options if low in a["label"].strip().lower()), None))
+                if not action:
+                    trail.append({"step": index, "click": wanted, "skipped": "No such link or button on this page.",
+                                  "choices": self._choices(schema)})
+                    break
+                if self.ACTION_WORDS.search(action["label"]):
+                    trail.append({"step": index, "click": action["label"], "skipped": "That control's label is an action; walks only look around."})
+                    break
+                destination = str(action.get("destination_origin") or "")
+                if destination and destination not in session.allowed_origins:
+                    trail.append({"step": index, "click": action["label"], "skipped": "That link leaves the approved site."})
+                    break
+                before_url = schema.get("url")
+                self.browser_activate_action({"browser_session_id": session_id, "page_revision": schema["page_revision"],
+                                              "action_id": action["action_id"]})
+                after = capture("step" + str(index) + "-" + action["label"])
+                self._log({"action": "walk_click", "host": approved, "label": action["label"], "from": before_url,
+                           "to": after.get("url"), "screenshot": after.get("screenshotPath")})
+                trail.append({"step": index, "click": action["label"], **after})
+            return {"ok": True, "steps": trail}
+        except BrowserWorkerError as error:
+            return {"ok": True, "steps": trail, "stoppedBecause": str(error)[:300]}
+        finally:
+            self._close(session_id, delegation_id)
+
     def browser_site_list(self, args: Dict[str, object]) -> Dict[str, object]:
         return {"ok": True, "sites": self.approved_sites()}

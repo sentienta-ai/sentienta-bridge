@@ -3,14 +3,9 @@
 ## November 24, 2026 - Sites You Sign In To
 
 - One dedicated browser profile keeps your sign-ins on this computer, separate from your everyday browser. When Sentienta asks (or you choose), the Bridge opens a visible window at a site; you sign in by hand and close it. The Bridge never sees or stores your password, and the site is added to your approved sites (`~/.sentienta-bridge/browser-prototype/approved_sites.json`).
-- The team can then use approved sites out of sight, whether or not any browser, tab or Sentienta page is open: `browser.site_view` reads up to two pages (text, a screenshot saved on this computer, any form's fields, and whether the site has signed you out), and `browser.site_prepare` fills a form without submitting it.
+- The team can then use approved sites out of sight, whether or not any browser, tab or Sentienta page is open: Pages that only show a loading message are waited on before they are read. `browser.site_view` reads up to two pages (text, a screenshot saved on this computer, any form's fields, and whether the site has signed you out), and `browser.site_prepare` fills a form without submitting it.
+- `browser.site_walk` walks an approved site the way a visitor does, for walkthroughs and reviews: it opens a page and clicks links, tabs, menus and buttons by their visible label (up to eight steps), returning the page text, a screenshot and the next choices at every step. It never types, never presses a form's submit button, never follows a link off the approved site, and never clicks a control whose label is an action (delete, send, pay, publish, confirm, sign out and the like). Every click is logged with its screenshot.
 - `browser.site_submit` submits only after you approve in Sentienta: it refills exactly the approved fields, checks the form still matches, and presses the approved button. Password and file fields are never filled. Every submit is logged in `site_actions.log` with before and after screenshots.
-
-## November 24, 2026 - Look-Only View of Your Sentienta Pages
-
-- Added `browser.view_app`: the team can look at the owner's own Sentienta pages (https://beta.sentienta.ai) signed in as the owner, for walkthroughs and demos. Each page opens in an out-of-sight browser with a short-lived profile that is deleted afterwards; nothing is clicked, typed or submitted, and the page cannot leave the Sentienta origin. Up to three pages per call.
-- The page's visible text goes back to the team; a screenshot of each page is saved on this computer under `~/.sentienta-bridge/browser-prototype/screenshots/app_tour/`, and only its location is sent.
-- The sign-in comes from the Bridge's own paired session (it now also keeps the access token in memory). Other origins can be allowed for development with the `SENTIENTA_APP_ORIGINS` environment variable.
 
 ## November 23, 2026 - Work Without an Open Page
 

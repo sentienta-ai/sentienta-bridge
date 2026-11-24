@@ -15,12 +15,22 @@ class H(BaseHTTPRequestHandler):
             return self.send('<html><body>Logged in</body></html>', {'Set-Cookie': 'sid=ok; Max-Age=86400; Path=/'})
         if not self.signed():
             return self.send('<html><title>Sign in</title><body><form><label>Email<input name=e></label><label>Password<input type=password name=p></label><button>Sign in</button></form></body></html>')
+        if self.path.startswith('/dashboard'):
+            return self.send('<html><title>Dashboard</title><body><h1>Dashboard</h1><a href="/reports">Reports</a>'
+                '<button onclick="fetch(&quot;/deleted&quot;,{method:&quot;POST&quot;})">Delete account</button>'
+                '<a href="https://elsewhere.example.org/">Partner site</a></body></html>')
+        if self.path.startswith('/reports'):
+            return self.send('<html><title>Reports</title><body><h1>Reports</h1><div role=tablist>'
+                '<span role=tab tabindex=0 onclick="document.getElementById(&quot;v&quot;).textContent=&quot;Monthly revenue 1200&quot;">Monthly</span>'
+                '</div><p id=v>Weekly revenue 300</p></body></html>')
         if self.path.startswith('/contact'):
             return self.send('<html><title>Contact</title><body><h1>Contact us</h1><form method=post action=/thanks>'
                 '<label>Your name<input name=name required></label><label>Email address<input type=email name=email></label>'
                 '<label>Message<textarea name=msg></textarea></label><button type=submit>Send message</button></form></body></html>')
         return self.send('<html><title>Account</title><body><h1>Account of Chris</h1><p>Balance 42</p></body></html>')
     def do_POST(self):
+        if self.path.startswith('/deleted'):
+            submitted.append('DELETED'); return self.send('gone')
         n = int(self.headers.get('Content-Length') or 0); data = parse_qs(self.rfile.read(n).decode())
         submitted.append(data); return self.send('<html><title>Thanks</title><body>Thanks, message received from ' + data.get('name', [''])[0] + '</body></html>')
 import unittest
@@ -58,6 +68,17 @@ class SiteBrowserFlow(unittest.TestCase):
         self.assertEqual(r['state'], 'submitted')
         self.assertEqual(submitted, [{'name': ['Chris'], 'email': ['c@example.com']}])
         self.assertIn('"approvalID": "ap1"', (root / 'site_actions.log').read_text())
+        walk = w.dispatch('browser.site_walk', {'url': B + '/dashboard', 'steps': ['Reports', 'Monthly', 'Delete account']})
+        steps = walk['steps']
+        self.assertIn('Reports', [c['label'] for c in steps[0]['choices']])
+        self.assertNotIn('Delete account', [c['label'] for c in steps[0]['choices']])
+        self.assertIn('Weekly revenue 300', steps[1]['text'])
+        self.assertIn('Monthly revenue 1200', steps[2]['text'])
+        self.assertTrue(all(st.get('screenshotPath') for st in steps[:3]))
+        self.assertIn('action', steps[3]['skipped'])
+        self.assertNotIn('DELETED', submitted)
+        off = w.dispatch('browser.site_walk', {'url': B + '/dashboard', 'steps': ['Partner site']})['steps']
+        self.assertIn('leaves the approved site', off[1]['skipped'])
 
 
 if __name__ == "__main__":

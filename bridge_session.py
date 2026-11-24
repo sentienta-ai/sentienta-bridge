@@ -70,27 +70,6 @@ class OwnerSession:
         self.access_token = str(result.get("AccessToken") or "")
         return token
 
-    def app_sign_in(self, now: Optional[float] = None) -> Dict[str, str]:
-        """The owner's current sign-in, for a look-only browser of their own Sentienta pages.
-
-        Held in memory and handed only to a short-lived browser profile that is deleted
-        after the visit."""
-        now = time.time() if now is None else now
-        if not self.access_token or now >= self.expires_at - REFRESH_MARGIN_SECONDS:
-            self.expires_at = 0.0  # force a renewal that also returns an access token
-        id_token = self.current_id_token(now)
-        try:
-            payload = id_token.split(".")[1]
-            payload += "=" * (-len(payload) % 4)
-            claims = json.loads(base64.urlsafe_b64decode(payload.encode()).decode())
-        except Exception:
-            claims = {}
-        username = str(claims.get("cognito:username") or claims.get("sub") or "")
-        if not username or not self.access_token:
-            raise RuntimeError("The Bridge's sign-in is incomplete; pair the Bridge again.")
-        return {"clientId": self.client_id, "username": username, "idToken": id_token,
-                "accessToken": self.access_token, "refreshToken": self._refresh_token}
-
     def pending_queues(self, id_token: str) -> List[Dict[str, str]]:
         response = self._post(self.v3_endpoint,
                               headers={"Content-Type": "application/json", "Authorization": f"Bearer {id_token}"},
