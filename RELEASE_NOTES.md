@@ -1,5 +1,11 @@
 # Sentienta Bridge Release Notes
 
+## November 24, 2026 - Look-Only View of Your Sentienta Pages
+
+- Added `browser.view_app`: the team can look at the owner's own Sentienta pages (https://beta.sentienta.ai) signed in as the owner, for walkthroughs and demos. Each page opens in an out-of-sight browser with a short-lived profile that is deleted afterwards; nothing is clicked, typed or submitted, and the page cannot leave the Sentienta origin. Up to three pages per call.
+- The page's visible text goes back to the team; a screenshot of each page is saved on this computer under `~/.sentienta-bridge/browser-prototype/screenshots/app_tour/`, and only its location is sent.
+- The sign-in comes from the Bridge's own paired session (it now also keeps the access token in memory). Other origins can be allowed for development with the `SENTIENTA_APP_ORIGINS` environment variable.
+
 ## November 23, 2026 - Work Without an Open Page
 
 - When paired from the Sentienta v3 page, the Bridge can keep itself signed in: it renews its own sign-in before it expires and keeps every work queue's credentials current. The renewal token is held in memory only, sent only to Cognito, and cleared on unpair; restarting the Bridge requires pairing again.

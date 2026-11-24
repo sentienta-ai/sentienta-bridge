@@ -7830,11 +7830,33 @@ def execute_mcp_call(call: BridgeCall, pairing_state: Dict[str, object]) -> Dict
     raise BridgeError(f"Unsupported MCP read-only tool: {call.tool}")
 
 
+DEFAULT_SENTIENTA_APP_ORIGINS = {"https://beta.sentienta.ai"}
+
+
+def sentienta_app_origins() -> set:
+    """Origins of the owner's own Sentienta app that a look-only visit may open."""
+    extra = os.environ.get("SENTIENTA_APP_ORIGINS", "")
+    return DEFAULT_SENTIENTA_APP_ORIGINS | {o.strip().rstrip("/") for o in extra.split(",") if o.strip()}
+
+
 def execute_native_browser_call(call: BridgeCall, roots: List[Path]) -> Dict[str, object]:
     global _NATIVE_BROWSER_WORKER
     try:
         from sentienta_browser_worker import BrowserWorker, BrowserWorkerError
-        if str(call.tool or "").strip() == "browser.read_url":
+        args = dict(call.args or {})
+        for key in [k for k in args if str(k).startswith("_")]:
+            args.pop(key)  # internal arguments are set here, never by the caller
+        if str(call.tool or "").strip() == "browser.view_app":
+            import bridge_session
+            owner = bridge_session.current()
+            if owner is None:
+                raise BridgeError("Viewing your Sentienta pages needs the Bridge paired from the Sentienta page.")
+            try:
+                args["_owner_sign_in"] = owner.app_sign_in()
+            except Exception as exc:
+                raise BridgeError(str(exc)[:200]) from exc
+            args["_app_origins"] = sorted(sentienta_app_origins())
+        if str(call.tool or "").strip() in {"browser.read_url", "browser.view_app"}:
             # Reading for a remote team runs out of sight: a headless worker of its own.
             global _NATIVE_BROWSER_READER
             if _NATIVE_BROWSER_READER is None:
@@ -7846,7 +7868,7 @@ def execute_native_browser_call(call: BridgeCall, roots: List[Path]) -> Dict[str
             worker = _NATIVE_BROWSER_WORKER
         result = worker.dispatch(
             str(call.tool or "").strip(),
-            dict(call.args or {}),
+            args,
             request_id=str(call.msg_id or "").strip(),
         )
         return {

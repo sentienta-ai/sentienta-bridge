@@ -37,6 +37,7 @@ SUPPORTED_BROWSER_TOOLS = {
     "browser.inspect_form",
     "browser.read_page",
     "browser.read_url",
+    "browser.view_app",
     "browser.activate_action",
     "browser.begin_auth_handoff",
     "browser.end_auth_handoff",
@@ -738,6 +739,69 @@ class BrowserWorker:
                         pass
         return {"ok": True, "pages": pages}
 
+    def browser_view_app(self, args: Dict[str, object]) -> Dict[str, object]:
+        """Look only: view the owner's own signed-in app pages, read them and save screenshots.
+
+        Each page opens in a short-lived, out-of-sight profile signed in as the owner
+        and deleted afterwards. Nothing is clicked, typed or submitted, and the page
+        cannot leave the app's own origin. Screenshots stay on this computer; the
+        result names where they were saved.
+        """
+        urls = args.get("urls")
+        if not isinstance(urls, list) or not 1 <= len(urls) <= 3:
+            raise BrowserWorkerError("urls must list one to three app page addresses.")
+        sign_in = args.get("_owner_sign_in")
+        origins = {str(o).rstrip("/") for o in args.get("_app_origins") or []}
+        if not isinstance(sign_in, dict) or not origins:
+            raise BrowserWorkerError("The owner's sign-in is not available to this Bridge; pair it from the Sentienta page.")
+        delegation_id = str(args.get("delegation_id") or "").strip() or "view_app"
+        folder = (self.screenshot_root / "app_tour").resolve()
+        folder.mkdir(parents=True, exist_ok=True)
+        prefix = "CognitoIdentityServiceProvider." + str(sign_in.get("clientId")) + "."
+        user_prefix = prefix + str(sign_in.get("username")) + "."
+        storage = {prefix + "LastAuthUser": sign_in.get("username"), user_prefix + "idToken": sign_in.get("idToken"),
+                   user_prefix + "accessToken": sign_in.get("accessToken"),
+                   user_prefix + "refreshToken": sign_in.get("refreshToken"), user_prefix + "clockDrift": "0"}
+        pages = []
+        for url in urls:
+            session_id = ""
+            try:
+                target = _validate_url(url, allow_localhost=True)
+                origin = _origin_for_url(target)
+                if origin not in origins:
+                    raise BrowserWorkerError(f"Only the owner's own app pages can be viewed ({', '.join(sorted(origins))}).")
+                opened = self.browser_open({"delegation_id": delegation_id, "url": origin + "/robots.txt",
+                                            "allow_localhost": origin.startswith("http://")})
+                session_id = str(opened.get("browser_session_id") or "")
+                session = self._session({"browser_session_id": session_id})
+                self._evaluate(session, "((items) => { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, String(v)); return true; })("
+                               + json.dumps(storage) + ")")
+                session.connection.call("Emulation.setDeviceMetricsOverride",
+                                        {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+                session.connection.call("Page.navigate", {"url": target})
+                time.sleep(1.0)
+                page = self.browser_read_page({"browser_session_id": session_id, "delegation_id": delegation_id,
+                                               "max_chars": 14000, "settle_seconds": 30,
+                                               "stable_seconds": 4})
+                captured = session.connection.call("Page.captureScreenshot", {"format": "jpeg", "quality": 80,
+                                                                               "fromSurface": True, "captureBeyondViewport": False})
+                name = re.sub(r"[^A-Za-z0-9]+", "-", (urlparse(target).fragment or "home"))[:60].strip("-") or "home"
+                output = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}.jpg"
+                output.write_bytes(base64.b64decode(str(captured.get("data") or "")))
+                pages.append({"url": target, "ok": True, "finalURL": page.get("url"), "title": page.get("title"),
+                              "text": page.get("text"), "textLength": page.get("text_length"),
+                              "textTruncated": page.get("text_truncated"), "screenshotPath": str(output),
+                              "links": [l for l in (page.get("links") or []) if str(l.get("href") or "").startswith(origin)][:80]})
+            except BrowserWorkerError as error:
+                pages.append({"url": str(url), "ok": False, "error": str(error)[:300]})
+            finally:
+                if session_id:
+                    try:
+                        self.browser_close({"browser_session_id": session_id, "delegation_id": delegation_id, "delete_profile": True})
+                    except BrowserWorkerError:
+                        pass
+        return {"ok": True, "pages": pages}
+
     def browser_read_page(self, args: Dict[str, object]) -> Dict[str, object]:
         """Read-only: the rendered page's visible text and links, as a person would see them.
 
@@ -759,12 +823,16 @@ class BrowserWorker:
         except (TypeError, ValueError):
             raise BrowserWorkerError("settle_seconds must be a number.")
         deadline = time.time() + max(0.0, min(settle, 30.0))
+        try:
+            stable_for = max(1.0, min(float(args.get("stable_seconds") or 2.0), 10.0))
+        except (TypeError, ValueError):
+            raise BrowserWorkerError("stable_seconds must be a number.")
         last, stable_since = -1, time.time()
         while time.time() < deadline:
             length = int(self._evaluate(session, "(document.body ? document.body.innerText.length : 0)") or 0)
             if length != last:
                 last, stable_since = length, time.time()
-            elif time.time() - stable_since >= 2.0:
+            elif time.time() - stable_since >= stable_for:
                 break
             time.sleep(0.5)
         page = self._evaluate(session, """(() => {

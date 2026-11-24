@@ -71,6 +71,20 @@ class OwnerSessionTests(unittest.TestCase):
         self.assertIn(("v3-account-services", "v3-account:owner"), queues)
         bs.install(None)
 
+    def test_app_sign_in_renews_for_an_access_token(self):
+        id_token = "h." + base64.urlsafe_b64encode(json.dumps({"exp": 10_000, "cognito:username": "owner-1"}).encode()).decode().rstrip("=") + ".s"
+        def post(url, headers=None, data=None, timeout=None):
+            self.calls.append((url, headers, json.loads(data)))
+            return Reply(200, {"AuthenticationResult": {"IdToken": id_token, "AccessToken": "A"}})
+        s = bs.OwnerSession(user_id="owner", refresh_token="R", client_id="C", region="us-west-2",
+                            v3_endpoint="https://api.example.com/v3/v3-query", id_token=token(9_000), post=post)
+        signed = s.app_sign_in(now=1_000)
+        self.assertEqual(signed, {"clientId": "C", "username": "owner-1", "idToken": id_token,
+                                  "accessToken": "A", "refreshToken": "R"})
+        self.assertEqual(len(self.calls), 1)  # a valid id token without an access token is renewed once
+        s.app_sign_in(now=1_100)
+        self.assertEqual(len(self.calls), 1)
+
     def test_no_session_does_nothing(self):
         bs.install(None)
         self.assertEqual(bs.maintain({}, threading.Lock(), None, None), 0)
