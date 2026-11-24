@@ -770,7 +770,9 @@ class BrowserWorker:
                 origin = _origin_for_url(target)
                 if origin not in origins:
                     raise BrowserWorkerError(f"Only the owner's own app pages can be viewed ({', '.join(sorted(origins))}).")
-                opened = self.browser_open({"delegation_id": delegation_id, "url": origin + "/robots.txt",
+                # Sign-in storage is set on a light same-origin page that does not run the
+                # app, so the app's first load already finds the owner signed in.
+                opened = self.browser_open({"delegation_id": delegation_id, "url": origin + str(args.get("_storage_page") or "/images/sentienta_logo_green.png"),
                                             "allow_localhost": origin.startswith("http://")})
                 session_id = str(opened.get("browser_session_id") or "")
                 session = self._session({"browser_session_id": session_id})
@@ -783,11 +785,15 @@ class BrowserWorker:
                 page = self.browser_read_page({"browser_session_id": session_id, "delegation_id": delegation_id,
                                                "max_chars": 14000, "settle_seconds": 30,
                                                "stable_seconds": 4})
+                signed_in = bool(self._evaluate(session, "Boolean(sessionStorage.getItem('idToken'))"))
                 captured = session.connection.call("Page.captureScreenshot", {"format": "jpeg", "quality": 80,
                                                                                "fromSurface": True, "captureBeyondViewport": False})
                 name = re.sub(r"[^A-Za-z0-9]+", "-", (urlparse(target).fragment or "home"))[:60].strip("-") or "home"
                 output = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}.jpg"
                 output.write_bytes(base64.b64decode(str(captured.get("data") or "")))
+                if not signed_in:
+                    raise BrowserWorkerError("The page did not accept the Bridge's sign-in (screenshot: " + str(output)
+                                             + "); pair the Bridge again from the Sentienta page.")
                 pages.append({"url": target, "ok": True, "finalURL": page.get("url"), "title": page.get("title"),
                               "text": page.get("text"), "textLength": page.get("text_length"),
                               "textTruncated": page.get("text_truncated"), "screenshotPath": str(output),
