@@ -91,6 +91,7 @@ SERVICE_TO_BRIDGE_ID: Dict[str, str] = {
 
 _NATIVE_BROWSER_WORKER = None
 _NATIVE_BROWSER_READER = None
+_SITE_BROWSER = None
 MCP_SERVER_REGISTRY: Dict[str, Dict[str, object]] = {
     "slack": {
         "display_name": "Slack",
@@ -7856,7 +7857,14 @@ def execute_native_browser_call(call: BridgeCall, roots: List[Path]) -> Dict[str
             except Exception as exc:
                 raise BridgeError(str(exc)[:200]) from exc
             args["_app_origins"] = sorted(sentienta_app_origins())
-        if str(call.tool or "").strip() in {"browser.read_url", "browser.view_app"}:
+        if str(call.tool or "").strip().startswith("browser.site_"):
+            # Sites the owner signed in to: one saved-sign-in profile, used out of sight.
+            global _SITE_BROWSER
+            if _SITE_BROWSER is None:
+                from sentienta_site_browser import SiteBrowser
+                _SITE_BROWSER = SiteBrowser()
+            worker = _SITE_BROWSER
+        elif str(call.tool or "").strip() in {"browser.read_url", "browser.view_app"}:
             # Reading for a remote team runs out of sight: a headless worker of its own.
             global _NATIVE_BROWSER_READER
             if _NATIVE_BROWSER_READER is None:

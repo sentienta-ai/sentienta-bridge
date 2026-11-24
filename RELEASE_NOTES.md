@@ -1,5 +1,11 @@
 # Sentienta Bridge Release Notes
 
+## November 24, 2026 - Sites You Sign In To
+
+- One dedicated browser profile keeps your sign-ins on this computer, separate from your everyday browser. When Sentienta asks (or you choose), the Bridge opens a visible window at a site; you sign in by hand and close it. The Bridge never sees or stores your password, and the site is added to your approved sites (`~/.sentienta-bridge/browser-prototype/approved_sites.json`).
+- The team can then use approved sites out of sight, whether or not any browser, tab or Sentienta page is open: `browser.site_view` reads up to two pages (text, a screenshot saved on this computer, any form's fields, and whether the site has signed you out), and `browser.site_prepare` fills a form without submitting it.
+- `browser.site_submit` submits only after you approve in Sentienta: it refills exactly the approved fields, checks the form still matches, and presses the approved button. Password and file fields are never filled. Every submit is logged in `site_actions.log` with before and after screenshots.
+
 ## November 24, 2026 - Look-Only View of Your Sentienta Pages
 
 - Added `browser.view_app`: the team can look at the owner's own Sentienta pages (https://beta.sentienta.ai) signed in as the owner, for walkthroughs and demos. Each page opens in an out-of-sight browser with a short-lived profile that is deleted afterwards; nothing is clicked, typed or submitted, and the page cannot leave the Sentienta origin. Up to three pages per call.
