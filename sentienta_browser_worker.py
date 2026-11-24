@@ -841,9 +841,15 @@ class BrowserWorker:
         except (TypeError, ValueError):
             raise BrowserWorkerError("stable_seconds must be a number.")
         last, stable_since = -1, time.time()
+        # A line that is only a loading message ("Loading activity…", "Updating now…") means
+        # the content has not arrived yet, however long the text has been unchanged.
+        measure = r"""(() => { const t = (document.body ? document.body.innerText : '') || '';
+            const loading = t.split('\n').some(line => /^\s*(loading|updating now|please wait)\b.{0,40}(…|\.\.\.)\s*$/i.test(line));
+            return [t.length, loading]; })()"""
         while time.time() < deadline:
-            length = int(self._evaluate(session, "(document.body ? document.body.innerText.length : 0)") or 0)
-            if length != last:
+            length, loading = (self._evaluate(session, measure) or [0, False])
+            length = int(length or 0)
+            if length != last or loading:
                 last, stable_since = length, time.time()
             elif time.time() - stable_since >= stable_for:
                 break
