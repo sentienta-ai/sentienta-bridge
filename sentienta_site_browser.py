@@ -133,6 +133,36 @@ class SiteBrowser(BrowserWorker):
         output.write_bytes(base64.b64decode(str(captured.get("data") or "")))
         return str(output)
 
+    def _uploaded(self, path: str) -> Dict[str, object]:
+        """Upload a screenshot to the next upload link Sentienta gave for this request.
+
+        The link is short-lived and names exactly one storage key; the result reports
+        that key so Sentienta can show the picture. No link, or a failed upload, leaves
+        the picture only on this computer.
+        """
+        slots = getattr(self, "_upload_slots", None) or []
+        if not path or not slots:
+            return {}
+        slot = slots.pop(0)
+        url, key = str(slot.get("url") or ""), str(slot.get("key") or "")
+        if not url.startswith("https://") or not key:
+            return {}
+        try:
+            import urllib.request
+            data = Path(path).read_bytes()
+            request = urllib.request.Request(url, data=data, method="PUT", headers={"Content-Type": "image/jpeg"})
+            with urllib.request.urlopen(request, timeout=30) as response:
+                if response.status >= 300:
+                    return {}
+            return {"screenshotKey": key}
+        except Exception as error:  # the picture stays on this computer
+            print("[site_browser] screenshot upload failed:", type(error).__name__)
+            return {}
+
+    def _take_upload_slots(self, args: Dict[str, object]) -> None:
+        slots = args.get("screenshot_uploads")
+        self._upload_slots = [dict(s) for s in slots[:12] if isinstance(s, dict)] if isinstance(slots, list) else []
+
     def _refused(self, session_id: str) -> int:
         """The page's HTTP status when the site refused it (4xx/5xx), else 0."""
         session = self._session({"browser_session_id": session_id})
@@ -160,6 +190,7 @@ class SiteBrowser(BrowserWorker):
         if not isinstance(urls, list) or not 1 <= len(urls) <= MAX_VIEW_URLS:
             raise BrowserWorkerError(f"urls must list one to {MAX_VIEW_URLS} page addresses.")
         delegation_id = str(args.get("delegation_id") or "site_view")
+        self._take_upload_slots(args)
         pages = []
         for url in urls:
             session_id = ""
@@ -179,7 +210,7 @@ class SiteBrowser(BrowserWorker):
                 form = self._form(session_id)
                 pages.append({"url": target, "ok": True, "finalURL": page.get("url"), "title": page.get("title"),
                               "text": page.get("text"), "textLength": page.get("text_length"),
-                              "textTruncated": page.get("text_truncated"), "screenshotPath": shot,
+                              "textTruncated": page.get("text_truncated"), "screenshotPath": shot, **self._uploaded(shot),
                               "signInNeeded": signed_out, "links": (page.get("links") or [])[:80],
                               **({"form": form} if form["fields"] else {})})
             except BrowserWorkerError as error:
@@ -305,6 +336,7 @@ class SiteBrowser(BrowserWorker):
         leaves the approved site, and never clicks a control whose label is an action
         (delete, send, pay, publish, confirm, sign out and the like)."""
         delegation_id = str(args.get("delegation_id") or "site_walk")
+        self._take_upload_slots(args)
         target = _validate_url(args.get("url"), allow_localhost=self.allow_localhost)
         approved = self._approved_host(target)
         steps = args.get("steps") or []
@@ -323,7 +355,7 @@ class SiteBrowser(BrowserWorker):
                 schema = self._inspect(session)
                 return {"url": page.get("url"), "title": page.get("title"), "text": page.get("text"),
                         "textTruncated": page.get("text_truncated"),
-                        "screenshotPath": self._shot(session_id, approved + "-" + label),
+                        **(lambda shot: {"screenshotPath": shot, **self._uploaded(shot)})(self._shot(session_id, approved + "-" + label)),
                         "signInNeeded": self._signed_out(session_id), "choices": self._choices(schema),
                         **({"refusedHTTP": refused} if refused else {})}
 
