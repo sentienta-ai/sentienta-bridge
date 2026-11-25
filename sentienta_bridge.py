@@ -1187,8 +1187,8 @@ async function decide(decision) {{
                 base_url = f"http://{host}"
                 approval_url = f"{base_url}/pair/approve?{urlencode({'requestId': request_id})}"
                 status_url = f"{base_url}/pair/status?{urlencode({'requestId': request_id})}"
-                if verbose:
-                    print(f"[bridge][pair] approval_url={approval_url}", flush=True)
+                # Shown so the owner can approve the pairing from this window too.
+                print(f"[bridge][pair] approval_url={approval_url}", flush=True)
                 self._json_response(
                     202,
                     {
@@ -4169,7 +4169,7 @@ def _oc_snapshot_tail(rec: Dict[str, object], key: str, n: int = 5) -> List[str]
     if lock:
         try:
             acquired = bool(lock.acquire(timeout=0.2))
-        except Typenrror:
+        except TypeError:
             lock.acquire()
             acquired = True
         if not acquired:
@@ -4192,7 +4192,7 @@ def _oc_snapshot_full(rec: Dict[str, object], key: str) -> str:
     if lock:
         try:
             acquired = bool(lock.acquire(timeout=0.2))
-        except Typenrror:
+        except TypeError:
             lock.acquire()
             acquired = True
         if not acquired:
