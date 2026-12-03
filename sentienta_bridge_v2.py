@@ -305,6 +305,15 @@ def main() -> int:
             loop_sleep = max(0.1, args.poll_ms / 1000.0)
 
             for q in snapshot:
+                now_for_poll = time.time()
+                if bridge_session.idle_expired(q, now_for_poll):
+                    # Finished or abandoned work: nothing has come for this queue in a while.
+                    with active_lock:
+                        active_queries.pop((q.team_name, q.query_id), None)
+                    bridge.log(f"[bridge-v2] retired idle queue team={q.team_name} query={q.query_id}", verbose=True)
+                    continue
+                if q.next_bridge_poll_ts and q.next_bridge_poll_ts > now_for_poll:
+                    continue  # backing off: polled again when its delay is up
                 poll_headers = q.auth_headers if bridge.has_auth_credential(q.auth_headers) else headers
                 if not bridge.has_auth_credential(poll_headers):
                     bridge.record_bridge_debug_event(
@@ -403,13 +412,15 @@ def main() -> int:
                         bridge.log(f"[bridge-v2] msgs team={q.team_name} query={q.query_id}: {preview}", verbose=True)
                     bridge_calls.extend(bridge.extract_bridge_calls_from_messages(outbox_messages))
 
-                    resp = bridge.poll_dialog(
-                        retrieve_endpoint=args.retrieve_endpoint,
-                        headers=poll_headers,
-                        team_name=q.team_name,
-                        query_id=q.query_id,
-                        dialog_index=q.dialog_index,
-                    )
+                    resp = {"dialogIndex": q.dialog_index, "body": ""}
+                    if not bridge_session.dialog_free(q):
+                        resp = bridge.poll_dialog(
+                            retrieve_endpoint=args.retrieve_endpoint,
+                            headers=poll_headers,
+                            team_name=q.team_name,
+                            query_id=q.query_id,
+                            dialog_index=q.dialog_index,
+                        )
                     q.poll_errors = 0
                 except bridge.BridgeError as e:
                     q.poll_errors += 1
@@ -468,6 +479,9 @@ def main() -> int:
 
                 calls = list(bridge_calls)
                 calls.extend(bridge.extract_bridge_calls(body))
+                # Poll quickly while a queue is new or busy, then back off (1s, 3s, 12s, 30s).
+                q.next_bridge_poll_ts = time.time() + bridge.bridge_poll_delay_for_query(
+                    q, had_activity=bool(outbox_messages) or bool(calls), had_pending=False)
                 bridge_type_marker = '"type"' in body and ("bridge_call" in body or "&quot;bridge_call&quot;" in body)
                 if args.verbose and bridge_type_marker and not calls:
                     preview = html.unescape(body).replace("\n", " ")

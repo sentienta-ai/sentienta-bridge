@@ -22,6 +22,27 @@ REFRESH_MARGIN_SECONDS = 300      # renew this long before the sign-in token exp
 DISCOVERY_SECONDS = 15
 RETIRE_AFTER_SECONDS = 180
 REQUEST_TIMEOUT = 15
+# A work queue with no call and no new registration for this long is retired. Work still
+# pending is registered again within seconds (by the page, or by this session), so
+# retiring only stops polling queues whose work is finished or abandoned.
+IDLE_RETIRE_SECONDS = 600
+
+
+def account_queue(q) -> bool:
+    """The owner's standing v3 queue: kept for the life of the Bridge."""
+    return str(getattr(q, "query_id", "")).startswith("v3-account:") or getattr(q, "team_name", "") == "v3-account-services"
+
+
+def dialog_free(q) -> bool:
+    """Queues whose calls arrive only through the outbox (one-off browser reads and the
+    account queue): the old dialog endpoint has nothing for them, not even an end marker."""
+    return account_queue(q) or str(getattr(q, "team_name", "")).startswith("agent-task:wr_v3_read_")
+
+
+def idle_expired(q, now: Optional[float] = None) -> bool:
+    now = time.time() if now is None else now
+    last = max(float(getattr(q, "registered_ts", 0) or 0), float(getattr(q, "last_bridge_activity_ts", 0) or 0))
+    return not account_queue(q) and last > 0 and now - last > IDLE_RETIRE_SECONDS
 
 
 def _token_expiry(id_token: str) -> float:

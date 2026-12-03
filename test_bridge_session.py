@@ -77,5 +77,24 @@ class OwnerSessionTests(unittest.TestCase):
         self.assertEqual(bs.maintain({}, threading.Lock(), None, None), 0)
 
 
+class IdleQueueTests(unittest.TestCase):
+    def q(self, team, query, registered, active=0):
+        x = Query(team, query, 'u', {}); x.registered_ts = registered; x.last_bridge_activity_ts = active; return x
+
+    def test_finished_work_queues_retire_after_ten_idle_minutes(self):
+        read = self.q('agent-task:wr_v3_read_brq_1', 'brq_1', 1000)
+        self.assertFalse(bs.idle_expired(read, 1000 + 599))
+        self.assertTrue(bs.idle_expired(read, 1000 + 601))
+        read.last_bridge_activity_ts = 1500                      # a call arrived: idle counts from then
+        self.assertFalse(bs.idle_expired(read, 1000 + 601))
+
+    def test_the_account_queue_is_kept_and_reads_skip_the_old_dialog(self):
+        account = self.q('v3-account-services', 'v3-account:u', 1000)
+        self.assertFalse(bs.idle_expired(account, 10 ** 9))
+        self.assertTrue(bs.dialog_free(account))
+        self.assertTrue(bs.dialog_free(self.q('agent-task:wr_v3_read_brq_1', 'brq_1', 1)))
+        self.assertFalse(bs.dialog_free(self.q('agent-task:wr_abc', 'req_1', 1)))
+
+
 if __name__ == "__main__":
     unittest.main()
