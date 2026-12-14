@@ -69,6 +69,8 @@ This sign-in can only do v3 bridge work: report that the bridge is running, coll
 
 Reading web pages needs Chrome, Chromium or Edge on the server. If it is somewhere unusual, set `SENTIENTA_BROWSER_EXECUTABLE` to its path. Signing in to a site by hand needs a server with a desktop.
 
+On your own computer you do not need the link: choose **Connect bridge** in Connectivity on the Sentienta v3 page, then **Approve**. The bridge gets the same kind of sign-in, so signing out of Sentienta or restarting the bridge does not disconnect it.
+
 ## Personal Bridge
 
 1. Start OpenClaw.

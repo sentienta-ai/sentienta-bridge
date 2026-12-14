@@ -1367,6 +1367,8 @@ async function decide(decision) {{
                 import bridge_session
                 bridge_session.install(None)
                 bridge_saved_sign_in.forget()
+                if expected_secret:   # only for a caller that proved the pairing
+                    bridge_device.forget()
                 pairing_state["paired_principal"] = ""
                 pairing_state["paired_account_label"] = ""
                 with lock:
@@ -1884,6 +1886,7 @@ async function decide(decision) {{
                     "queryID": query_id,
                     "showPartialResults": bool(show_partial_results),
                     "authMode": req_mode if has_auth_credential(req_headers) else "default",
+                    **({"ownSignIn": bridge_device.offer()} if payload.get("wantsOwnSignIn") is True else {}),
                 },
             )
 

@@ -298,6 +298,14 @@ def main() -> int:
     bridge_device.start(by_link=args.connect_by_link, services=bridge.compute_available_services(selected_services),
                         accepted=accepted_bridge_ids, endpoint=args.connect_endpoint, site=args.connect_site,
                         log=lambda message: print(message, flush=True))
+
+    def _removed() -> None:
+        import bridge_saved_sign_in
+        bridge_session.install(None)
+        bridge_saved_sign_in.forget()
+        for name in ("bridge_secret", "paired_principal", "paired_account_label"):
+            pairing_state[name] = ""
+
     if bridge_device.current() is None:   # connected by link: there is no code to type
         bridge._print_pairing_banner(
             str(pairing_state.get("passcode", "") or ""),
@@ -321,9 +329,9 @@ def main() -> int:
             # With an owner session, renew sign-in and pick up pending v3 work
             # (about every 15 seconds) so no Sentienta page has to stay open.
             bridge_session.maintain(active_queries, active_lock, _new_query, _session_headers,
-                                    log=lambda message: print(message, flush=True))
+                                    log=lambda message: print(message, flush=True), own_sign_in=bridge_device.connected())
             bridge_device.maintain(active_queries, active_lock, _new_query,
-                                   log=lambda message: print(message, flush=True))
+                                   log=lambda message: print(message, flush=True), on_removed=_removed)
             with active_lock:
                 snapshot = list(active_queries.values())
             loop_sleep = max(0.1, args.poll_ms / 1000.0)

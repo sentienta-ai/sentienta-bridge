@@ -1,4 +1,7 @@
-"""Connect a Bridge by opening a link, from any browser, and keep it connected.
+"""Give a Bridge a sign-in of its own, and keep it connected.
+
+A Bridge gets it in one of two ways. When the owner connects it from the v3 page on the same computer, the
+page asks for it with the same click (offer). Otherwise it connects by link:
 
 For a Bridge on a server, or on any computer whose browser the owner does not use. Started with
 --connect-by-link, the Bridge makes a random key of its own and shows a link. The owner opens the link
@@ -51,11 +54,15 @@ def endpoint_for(headers: Optional[Dict[str, str]], usual: str) -> str:
     return _device.endpoint if is_device(headers) and _device else usual
 
 
+def _name() -> str:
+    return re.sub(r"[^A-Za-z0-9.-]+", "-", socket.gethostname())[:60] or "Bridge"
+
+
 class Device:
     def __init__(self, *, bridge_id: str, key: str, endpoint: str, site: str, approved: bool = False,
-                 services=None, accepted=None, post=None):
+                 services=None, accepted=None, post=None, by_link: bool = False):
         self.bridge_id, self.key, self.endpoint, self.site = bridge_id, key, endpoint, site.rstrip("/")
-        self.approved = approved
+        self.approved, self.by_link = approved, by_link
         self.services, self.accepted = list(services or []), list(accepted or [])
         self.user_id = ""
         self.next_discovery = 0.0
@@ -80,9 +87,8 @@ class Device:
 
     @property
     def link(self) -> str:
-        name = re.sub(r"[^A-Za-z0-9.-]+", "-", socket.gethostname())[:60] or "Bridge"
         return (f"{self.site}/#settings?section=sources&bridge={self.bridge_id}&key={self.key_hash}"
-                f"&name={quote(name, safe='')}")
+                f"&name={quote(_name(), safe='')}")
 
     def check_in(self):
         """(status, reply): 'ok' with the waiting work, 'waiting' for approval, 'removed', or an error."""
@@ -102,6 +108,8 @@ class Device:
 
 
 _device: Optional[Device] = None
+_settings: Dict[str, object] = {}
+OFFER_SECONDS = 120          # how long the page has to approve what offer() gave it
 
 
 def current() -> Optional[Device]:
@@ -120,7 +128,7 @@ def _allowed(address: str) -> bool:
 def _save(device: Device, log) -> None:
     try:
         data = json.dumps({"id": device.bridge_id, "key": device.key, "endpoint": device.endpoint,
-                           "site": device.site, "approved": device.approved}).encode()
+                           "site": device.site, "approved": device.approved, "by_link": device.by_link}).encode()
         path().parent.mkdir(parents=True, exist_ok=True)
         saved._write(path(), saved._windows_crypt(data, True) if saved.encrypted() else data)
     except Exception as error:
@@ -163,8 +171,9 @@ def show_link(device: Device, log) -> None:
 
 def start(*, by_link: bool, services, accepted, endpoint: str = ENDPOINT, site: str = SITE, log=print) -> Optional[Device]:
     """Reconnect with this Bridge's own key, or show a link when asked to connect by link."""
-    global _device
+    global _device, _settings
     _device = None
+    _settings = {"endpoint": endpoint, "site": site, "services": services, "accepted": accepted}
     values = _load(log)
     if values and (values.get("endpoint") != endpoint or values.get("site") != site.rstrip("/")):
         if not by_link:
@@ -179,8 +188,9 @@ def start(*, by_link: bool, services, accepted, endpoint: str = ENDPOINT, site: 
     if new:
         values = _fresh({})
     _device = Device(bridge_id=str(values["id"]), key=str(values["key"]), endpoint=endpoint, site=site,
-                     approved=bool(values.get("approved")), services=services, accepted=accepted)
-    if new:
+                     approved=bool(values.get("approved")), services=services, accepted=accepted,
+                     by_link=by_link or bool(values.get("by_link", True)))
+    if new or (by_link and not values.get("by_link")):
         _save(_device, log)
     if _device.approved:
         log("[bridge][link] reconnecting with this Bridge's own sign-in; no approval needed")
@@ -189,7 +199,22 @@ def start(*, by_link: bool, services, accepted, endpoint: str = ENDPOINT, site: 
     return _device
 
 
-def maintain(active_queries: dict, active_lock, make_query, log=print, now: Optional[float] = None) -> int:
+def offer(now: Optional[float] = None) -> Optional[Dict[str, object]]:
+    """What the paired v3 page needs to approve this Bridge's own sign-in, with the owner's click."""
+    global _device
+    if _device is None and _settings and _allowed(str(_settings["endpoint"])):
+        values = _fresh({})
+        _device = Device(bridge_id=str(values["id"]), key=str(values["key"]), **_settings)
+    device = _device
+    if device is None:
+        return None
+    if not device.approved:
+        device.waiting_since = time.time() if now is None else now
+        device.next_discovery = 0.0
+    return {"bridgeID": device.bridge_id, "keyHash": device.key_hash, "name": _name(), "approved": device.approved}
+
+
+def maintain(active_queries: dict, active_lock, make_query, log=print, now: Optional[float] = None, on_removed=None) -> int:
     """Check in, and register the v3 work waiting for this Bridge. Returns the number of queues added."""
     device = _device
     now = time.time() if now is None else now
@@ -204,15 +229,21 @@ def maintain(active_queries: dict, active_lock, make_query, log=print, now: Opti
             log(f"[bridge][link] {message}")
         device.last_error = message
         return 0
+    if device is not _device:
+        return 0   # disconnected while asking
     if device.last_error:
         log("[bridge][link] connected to Sentienta again")
     device.last_error = ""
     if status == "removed":
-        # The owner removed it. Nothing more is done for them unless they approve a new link.
+        # The owner removed it: every sign-in this Bridge holds ends, the page's included.
         with active_lock:
-            for key, q in list(active_queries.items()):
-                if is_device(q.auth_headers):
-                    active_queries.pop(key, None)
+            active_queries.clear()
+        if on_removed:
+            on_removed()
+        if not device.by_link:
+            forget()
+            log("[bridge][link] this Bridge was removed in Sentienta. To connect it again, choose Connect bridge in Connectivity.")
+            return 0
         fresh = _fresh({})
         device.bridge_id, device.key, device.approved, device.user_id = str(fresh["id"]), str(fresh["key"]), False, ""
         device.added.clear()
@@ -220,6 +251,14 @@ def maintain(active_queries: dict, active_lock, make_query, log=print, now: Opti
         _save(device, log)
         log("[bridge][link] this Bridge was removed in Sentienta. To connect it again, approve the new link.")
         show_link(device, log)
+        return 0
+    if status == "waiting" and not device.by_link:
+        if device.approved or now - device.waiting_since > OFFER_SECONDS:
+            if device.approved:
+                log("[bridge][link] Sentienta does not recognize this Bridge any more. Choose Connect bridge in Connectivity.")
+            forget()
+            return 0
+        device.next_discovery = now + 2
         return 0
     if status == "waiting":
         if device.approved:   # Sentienta no longer knows this Bridge: the same link can be approved again

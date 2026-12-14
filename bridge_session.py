@@ -69,6 +69,7 @@ class OwnerSession:
         self.expires_at = _token_expiry(id_token) if id_token else 0.0
         self.next_discovery = 0.0
         self.last_error = ""
+        self.refused = False
         self.added: Dict[tuple, float] = {}   # queues this session registered, and when
         self._post = post or requests.post
 
@@ -87,6 +88,7 @@ class OwnerSession:
             # Signed out, or the sign-in ran out: a saved copy is of no more use.
             import bridge_saved_sign_in
             bridge_saved_sign_in.forget()
+            self.refused = True
         if response.status_code != 200:
             raise RuntimeError(f"Sign-in renewal was refused ({response.status_code}); pair the Bridge again.")
         result = (response.json() or {}).get("AuthenticationResult") or {}
@@ -131,11 +133,13 @@ def current() -> Optional[OwnerSession]:
         return _session
 
 
-def maintain(active_queries: dict, active_lock, make_query, auth_headers, log=print, now: Optional[float] = None) -> int:
+def maintain(active_queries: dict, active_lock, make_query, auth_headers, log=print, now: Optional[float] = None,
+             own_sign_in: bool = False) -> int:
     """Renew sign-in, refresh queue credentials, and register newly pending v3 queues.
 
     make_query(team_name, query_id, user_id, headers) builds a queue entry like the
-    page's registration does. Returns the number of queues added.
+    page's registration does. Returns the number of queues added. With own_sign_in, the Bridge
+    finds v3 work itself (bridge_device); this only keeps the page's queues signed in.
     """
     session = current()
     now = time.time() if now is None else now
@@ -145,8 +149,16 @@ def maintain(active_queries: dict, active_lock, make_query, auth_headers, log=pr
     try:
         token = session.current_id_token(now)
         headers = auth_headers(token)
-        queues = session.pending_queues(token)
+        queues = [] if own_sign_in else session.pending_queues(token)
     except Exception as error:
+        if own_sign_in and session.refused:
+            install(None)
+            with active_lock:
+                for key, q in list(active_queries.items()):
+                    if account_queue(q):
+                        active_queries.pop(key, None)
+            log("[bridge][session] you signed out of Sentienta; the Bridge stays connected with its own sign-in")
+            return 0
         message = str(error)[:200]
         if message != session.last_error:
             log(f"[bridge][session] {message}")

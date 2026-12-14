@@ -102,11 +102,49 @@ class ConnectByLink(unittest.TestCase):
         self.turn(work({"teamName": "agent-task:wr_v3_read_1", "queryID": "1", "bridgeID": "desktop_browser"}))
         self.queries[("t", "q")] = types.SimpleNamespace(auth_headers={"Authorization": "page"})
         self.turn(REMOVED)
-        self.assertEqual(list(self.queries), [("t", "q")])
+        self.assertEqual(self.queries, {})   # the page's sign-in ends too
         self.assertFalse(bd.connected())
         self.assertNotIn(bd.current().bridge_id, first)
         self.assertNotIn(bd.current().key, first)
         self.assertIn(bd.current().link, "".join(self.logged))
+
+    def test_the_page_can_give_it_a_sign_in_with_the_same_click(self):
+        self.assertIsNone(self.start())
+        offered = bd.offer()
+        self.assertEqual((offered["approved"], offered["bridgeID"], offered["keyHash"]),
+                         (False, bd.current().bridge_id, bd.current().key_hash))
+        self.assertNotIn(bd.current().key, json.dumps(offered))
+        self.assertEqual(bd.offer(), offered)
+        bd.current().waiting_since = self.now
+        self.turn(WAITING)
+        self.assertFalse(self.file.exists())
+        self.turn(work())
+        self.assertTrue(bd.offer()["approved"])
+        self.assertTrue(self.start().approved)
+        self.assertNotIn("CONNECT THIS BRIDGE", "".join(self.logged))
+        removed = []
+        self.now += 60
+        bd.current()._post = lambda *a, **k: REMOVED
+        bd.maintain(self.queries, threading.Lock(), None, log=self.logged.append, now=self.now, on_removed=lambda: removed.append(1))
+        self.assertEqual((removed, bd.current(), self.file.exists()), ([1], None, False))
+        self.assertIsNone(self.start())
+
+    def test_an_offer_nobody_takes_is_dropped(self):
+        self.start()
+        bd.offer(now=self.now)
+        self.turn(WAITING, after=bd.OFFER_SECONDS + 1)
+        self.assertIsNone(bd.current())
+
+    def test_signing_out_of_the_page_leaves_the_bridge_connected(self):
+        import bridge_session
+        session = bridge_session.OwnerSession(user_id="owner", refresh_token="r", client_id="c", region="us-west-2", v3_endpoint="https://x",
+            post=lambda *a, **k: types.SimpleNamespace(status_code=400, text="NotAuthorizedException"))
+        bridge_session.install(session)
+        self.addCleanup(bridge_session.install, None)
+        self.queries[("v3-account-services", "v3-account:owner")] = types.SimpleNamespace(team_name="v3-account-services", query_id="v3-account:owner")
+        with patch.object(bd.saved, "path", lambda: self.file.with_name("sign-in.bin")):
+            bridge_session.maintain(self.queries, threading.Lock(), None, None, log=self.logged.append, now=self.now, own_sign_in=True)
+        self.assertEqual((bridge_session.current(), self.queries), (None, {}))
 
     def test_if_sentienta_forgets_it_the_link_is_shown_again(self):
         self.start(by_link=True)

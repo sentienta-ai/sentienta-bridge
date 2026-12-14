@@ -3,6 +3,7 @@
 ## December 14, 2026 - Staying Connected
 
 - A Bridge on a server connects by link: start it with `--connect-by-link`, open the link in any browser signed in to Sentienta v3, and choose Approve. It gets a sign-in of its own, limited to Bridge work, that lasts until you remove the Bridge in Connectivity.
+- A Bridge connected from the v3 page gets a sign-in of its own with the same Approve click, so signing out of Sentienta no longer disconnects it. Removing it in Connectivity ends all its access.
 - Chrome, Chromium and Edge are found in their usual places on Linux and macOS.
 - A pairing lasts as long as the Bridge runs. It used to end after 8 hours, although the Bridge itself stayed signed in.
 - The Bridge keeps its v3 sign-in on the computer or server it runs on and reconnects by itself after a restart. The file is encrypted on Windows; on Linux and macOS only the account running the Bridge can read it. The saved sign-in is deleted when you disconnect the Bridge or Sentienta refuses it; `--forget-sign-in` deletes it on request.
