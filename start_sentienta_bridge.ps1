@@ -14,6 +14,15 @@ if (-not (Test-Path $BridgeScript)) {
 
 Set-Location $ProjectRoot
 
+# The Start Bridge button and automatic start. A problem here never stops the Bridge.
+$BridgeArgs = @($args | Where-Object { $_ -ne "--ask-startup" })
+try {
+    if ($args -contains "--ask-startup") { Remove-ItemProperty -Path "HKCU:\Software\Sentienta\Bridge" -Name StartWithWindows -ErrorAction SilentlyContinue }
+    & (Join-Path $ProjectRoot "windows_setup.ps1") -Ask:(-not $env:SENTIENTA_BRIDGE_QUIET)
+} catch {
+    Write-Host "The Start Bridge button could not be set up: $($_.Exception.Message)"
+}
+
 python $BridgeScript `
   --allow-root $AllowRoot `
   --service local_fs `
@@ -21,4 +30,4 @@ python $BridgeScript `
   --service native_browser `
   --openclaw-cli $OpenClawCli `
   --listen-port $ListenPort `
-  @args
+  @BridgeArgs

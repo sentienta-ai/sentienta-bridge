@@ -71,6 +71,15 @@ Reading web pages needs Chrome, Chromium or Edge on the server. If it is somewhe
 
 On your own computer you do not need the link: choose **Connect bridge** in Connectivity on the Sentienta v3 page, then **Approve**. The bridge gets the same kind of sign-in, so signing out of Sentienta or restarting the bridge does not disconnect it.
 
+## Starting It Without the Folder (Windows)
+
+The first time you double-click `start_sentienta_bridge.cmd`, it does two things for your Windows account:
+
+- It lets the **Start Bridge** button in Sentienta v3's Connectivity open the bridge on this computer. Your browser asks before opening it. The button can only start the bridge with its usual settings: nothing from the link is passed on.
+- It asks whether to start the bridge, minimized, when you sign in to Windows. To turn that off later, use **Windows Settings > Apps > Startup**. If you said no, run `start_sentienta_bridge.cmd --ask-startup` to be asked again.
+
+If you move the folder, double-click the launcher once from its new place.
+
 ## Personal Bridge
 
 1. Start OpenClaw.
