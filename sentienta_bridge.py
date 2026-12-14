@@ -1213,6 +1213,12 @@ async function decide(decision) {{
                 )
                 return
             if self.path == "/pair/approve":
+                # Only the Bridge's own approval page may decide: a website must not approve its own request.
+                host = str(self.headers.get("Host") or "").strip().lower()
+                origin = str(self.headers.get("Origin") or "").strip().lower()
+                if host.split(":")[0] not in {"127.0.0.1", "localhost"} or origin != f"http://{host}":
+                    self._json_response(403, {"ok": False, "error": "approve_in_the_bridge_window"})
+                    return
                 request_id = str(payload.get("requestId") or "").strip()
                 decision = str(payload.get("decision") or "").strip().lower()
                 item = _pair_requests().get(request_id)
