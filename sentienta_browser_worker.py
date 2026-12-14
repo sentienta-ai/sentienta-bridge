@@ -78,6 +78,9 @@ def _find_chrome() -> Path:
         Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
         Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
         Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+        Path("/usr/bin/google-chrome"), Path("/usr/bin/google-chrome-stable"), Path("/opt/google/chrome/chrome"),
+        Path("/usr/bin/chromium"), Path("/usr/bin/chromium-browser"), Path("/usr/bin/microsoft-edge"),
+        Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
     ]
     for candidate in candidates:
         if candidate and candidate.is_file():

@@ -42,6 +42,8 @@ from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlencode, urlpars
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree as nT
 
+import bridge_device
+
 
 DEFAULT_QUERY_ENDPOINT = "https://v75rxsd18a.execute-api.us-west-2.amazonaws.com/PROD/query"
 DEFAULT_RETRIEVE_ENDPOINT = "https://w1e0ns2550.execute-api.us-west-2.amazonaws.com/PROD/read"
@@ -205,6 +207,7 @@ class ActiveQuery:
     next_bridge_poll_ts: float = 0.0
     last_bridge_activity_ts: float = 0.0
     bridge_idle_polls: int = 0
+    only_bridge_ids: Optional[List[str]] = None   # poll just these service outboxes; None: all accepted
 
 
 BRIDGE_PrLL_FAST_SnCS = 1.0
@@ -356,6 +359,10 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument("--forget-sign-in", action="store_true",
                    help="Delete the sign-in saved on this computer and start unpaired, for example to connect a different account.")
+    p.add_argument("--connect-by-link", action="store_true",
+                   help="Show a link to approve in any browser signed in to Sentienta (v3). For a Bridge on a server. Needed only the first time.")
+    p.add_argument("--connect-endpoint", default=bridge_device.ENDPOINT, help=argparse.SUPPRESS)
+    p.add_argument("--connect-site", default=bridge_device.SITE, help=argparse.SUPPRESS)
     p.add_argument("--poll-ms", type=int, default=250)
     p.add_argument("--max-chars-default", type=int, default=40000)
     p.add_argument("--max-chars-hard", type=int, default=500000)
@@ -1106,7 +1113,7 @@ async function decide(decision) {{
             health_paired = bool(health_secret and (not health_expires_at or health_now < health_expires_at))
             import bridge_session
             session = bridge_session.current()
-            signed_in = bool(session is not None and not session.last_error)
+            signed_in = bool((session is not None and not session.last_error) or bridge_device.connected())
             if not health_paired:
                 pairing_state["paired_principal"] = ""
                 pairing_state["paired_account_label"] = ""
@@ -1973,7 +1980,7 @@ def poll_bridge_messages(
     if user_id:
         payload["userID"] = user_id
         payload["username"] = user_id
-    return http_post_json(query_endpoint, payload, headers)
+    return http_post_json(bridge_device.endpoint_for(headers, query_endpoint), payload, headers)
 
 
 def poll_bridge_message_channels(
@@ -8080,8 +8087,10 @@ def post_bridge_result(
             f"user_id={user_id or '<none>'}",
             flush=True,
         )
-        return http_post_json(query_endpoint, preferred_payload, headers)
+        return http_post_json(bridge_device.endpoint_for(headers, query_endpoint), preferred_payload, headers)
     except BridgeError as e:
+        if bridge_device.is_device(headers):
+            raise   # the old dialog path below needs the page's sign-in
         print(
             f"[bridge][post] putBridgeMessages failed team={team_name} query={query_id} "
             f"msg_id={str(result_obj.get('msg_id') or result_obj.get('call_id') or '').strip()} error={e}",

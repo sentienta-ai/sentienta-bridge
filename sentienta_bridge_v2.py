@@ -243,9 +243,11 @@ def main() -> int:
         )
         active_queries[(seed.team_name, seed.query_id)] = seed
 
+    import bridge_device
     import bridge_saved_sign_in
     if args.forget_sign_in:
         bridge_saved_sign_in.forget()
+        bridge_device.forget()
     restored = bridge_saved_sign_in.restore(
         pairing_state, query_endpoint=args.query_endpoint, services=bridge.compute_available_services(selected_services),
         log=lambda message: print(message, flush=True))
@@ -293,11 +295,15 @@ def main() -> int:
     bridge.log(f"[bridge-v2] started bridge_id={args.bridge_id}", verbose=True)
     bridge.log("[bridge-v2] accepted_bridge_ids=" + ", ".join(accepted_bridge_ids), verbose=True)
     bridge.log("[bridge-v2] selected_services=" + ", ".join(selected_services), verbose=True)
-    bridge._print_pairing_banner(
-        str(pairing_state.get("passcode", "") or ""),
-        pairing_state.get("passcode_expires_at"),
-        pairing_file,
-    )
+    bridge_device.start(by_link=args.connect_by_link, services=bridge.compute_available_services(selected_services),
+                        accepted=accepted_bridge_ids, endpoint=args.connect_endpoint, site=args.connect_site,
+                        log=lambda message: print(message, flush=True))
+    if bridge_device.current() is None:   # connected by link: there is no code to type
+        bridge._print_pairing_banner(
+            str(pairing_state.get("passcode", "") or ""),
+            pairing_state.get("passcode_expires_at"),
+            pairing_file,
+        )
 
     import bridge_session
 
@@ -316,6 +322,8 @@ def main() -> int:
             # (about every 15 seconds) so no Sentienta page has to stay open.
             bridge_session.maintain(active_queries, active_lock, _new_query, _session_headers,
                                     log=lambda message: print(message, flush=True))
+            bridge_device.maintain(active_queries, active_lock, _new_query,
+                                   log=lambda message: print(message, flush=True))
             with active_lock:
                 snapshot = list(active_queries.values())
             loop_sleep = max(0.1, args.poll_ms / 1000.0)
@@ -348,7 +356,7 @@ def main() -> int:
                         headers=poll_headers,
                         team_name=q.team_name,
                         query_id=q.query_id,
-                        bridge_ids=accepted_bridge_ids,
+                        bridge_ids=q.only_bridge_ids or accepted_bridge_ids,
                         user_id=q.user_id,
                     )
                     for poll_bridge_id in accepted_bridge_ids:
@@ -429,7 +437,7 @@ def main() -> int:
                     bridge_calls.extend(bridge.extract_bridge_calls_from_messages(outbox_messages))
 
                     resp = {"dialogIndex": q.dialog_index, "body": ""}
-                    if not bridge_session.dialog_free(q):
+                    if not bridge_session.dialog_free(q) and not bridge_device.is_device(poll_headers):
                         resp = bridge.poll_dialog(
                             retrieve_endpoint=args.retrieve_endpoint,
                             headers=poll_headers,
@@ -569,7 +577,8 @@ def main() -> int:
                     response_bridge_id = str(call.bridge_id or "").strip() or str(args.bridge_id)
 
                     try:
-                        if not str(pairing_state.get("bridge_secret", "") or "").strip():
+                        if (not str(pairing_state.get("bridge_secret", "") or "").strip()
+                                and not bridge_device.is_device(poll_headers)):
                             raise bridge.BridgeError("Services are not currently enabled for this request. Please enable desktop automation.")
                         if call.tool == "openclaw.run_task" and isinstance(call.args, dict):
                             requested_agent_id = str(

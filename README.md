@@ -50,6 +50,24 @@ openclaw status
 openclaw agents list
 ```
 
+## A Bridge on a Server (Sentienta v3)
+
+Use this when the Bridge runs on a computer whose browser you do not use. There is no code to type.
+
+1. Start the bridge and ask for a link:
+
+```
+python sentienta_bridge_v2.py --connect-by-link --allow-root . --service local_fs --service native_browser
+```
+
+2. Open the link it shows in any browser where you are signed in to Sentienta, check that the page shows the same check code, and choose **Approve**.
+
+The bridge then has a sign-in of its own. It stays connected through restarts and does not depend on your browser or on you staying signed in, until you remove it in **Connectivity**. `--connect-by-link` is needed only the first time. If you remove the bridge, it shows a new link.
+
+This sign-in can only do v3 bridge work: report that the bridge is running, collect work waiting for you, and return results. Sentienta stores only a fingerprint of it. The bridge keeps it in `~/.sentienta-bridge/connection.bin`, protected like the saved sign-in described below. Approve a link only if you started the bridge yourself: whoever runs an approved bridge receives the work your team sends to it.
+
+Reading web pages needs Chrome, Chromium or Edge on the server. If it is somewhere unusual, set `SENTIENTA_BROWSER_EXECUTABLE` to its path. Signing in to a site by hand needs a server with a desktop.
+
 ## Personal Bridge
 
 1. Start OpenClaw.
