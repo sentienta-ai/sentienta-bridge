@@ -712,10 +712,10 @@ def get_or_create_active_bridge_secret(
     current_time = int(time.time()) if now is None else int(now)
     bridge_secret = str(pairing_state.get("bridge_secret", "") or "").strip()
     secret_expires_at = int(pairing_state.get("bridge_secret_expires_at", 0) or 0)
-    if bridge_secret and secret_expires_at and current_time < secret_expires_at:
+    if bridge_secret and (not secret_expires_at or current_time < secret_expires_at):
         return bridge_secret, secret_expires_at
     bridge_secret = secrets.token_urlsafe(24)
-    secret_expires_at = current_time + 8 * 60 * 60
+    secret_expires_at = 0   # a pairing lasts as long as the Bridge runs (or until it is unpaired)
     pairing_state["bridge_secret"] = bridge_secret
     pairing_state["bridge_secret_expires_at"] = secret_expires_at
     pairing_state["paired_at"] = current_time
@@ -1102,6 +1102,9 @@ async function decide(decision) {{
             health_secret = str(pairing_state.get("bridge_secret") or "").strip()
             health_expires_at = int(pairing_state.get("bridge_secret_expires_at", 0) or 0)
             health_paired = bool(health_secret and (not health_expires_at or health_now < health_expires_at))
+            import bridge_session
+            session = bridge_session.current()
+            signed_in = bool(session is not None and not session.last_error)
             if not health_paired:
                 pairing_state["paired_principal"] = ""
                 pairing_state["paired_account_label"] = ""
@@ -1116,6 +1119,7 @@ async function decide(decision) {{
                     "paired": health_paired,
                     "pairedAccount": str(pairing_state.get("paired_account_label") or "").strip() if health_paired else "",
                     "bridgeSecretExpiresAt": health_expires_at,
+                    "signedIn": signed_in,
                     "availableServices": list(available_services),
                 },
             )
@@ -1795,7 +1799,8 @@ async function decide(decision) {{
                         print("[bridge][session] owner session installed; v3 work is found without the page", flush=True)
                     bridge_session.install(bridge_session.OwnerSession(
                         user_id=user_id, refresh_token=refresh_token, client_id=client_id, region=region,
-                        v3_endpoint=v3_endpoint, id_token=id_token))
+                        v3_endpoint=v3_endpoint, id_token=id_token,
+                        services=compute_available_services(selected_services)))
             record_bridge_debug_event(
                 pairing_state,
                 "register_query",

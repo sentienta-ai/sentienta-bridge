@@ -56,7 +56,8 @@ def _token_expiry(id_token: str) -> float:
 
 class OwnerSession:
     def __init__(self, *, user_id: str, refresh_token: str, client_id: str, region: str, v3_endpoint: str,
-                 id_token: str = "", post=None):
+                 id_token: str = "", post=None, services=None):
+        self.services = list(services or [])
         self.user_id = user_id
         self._refresh_token = refresh_token
         self.client_id = client_id
@@ -95,7 +96,8 @@ class OwnerSession:
         response = self._post(self.v3_endpoint,
                               headers={"Content-Type": "application/json", "Authorization": f"Bearer {id_token}"},
                               data=json.dumps({"type": "v3GetPurposeBridgeRegistration", "includePursuit": True,
-                                               "bridgeCheckIn": True}),  # tells Sentienta this Bridge is running
+                                               "bridgeCheckIn": True,  # tells Sentienta this Bridge is running
+                                               "availableServices": self.services}),
                               timeout=REQUEST_TIMEOUT)
         if response.status_code != 200:
             raise RuntimeError(f"v3 work discovery failed ({response.status_code}).")

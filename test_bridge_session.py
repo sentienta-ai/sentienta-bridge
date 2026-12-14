@@ -60,6 +60,7 @@ class OwnerSessionTests(unittest.TestCase):
         self.assertEqual(existing.auth_headers, {"Authorization": "Bearer " + token(5_000)})
         self.assertEqual(self.calls[-1][1]["Authorization"], "Bearer " + token(5_000))
         self.assertTrue(self.calls[-1][2]["bridgeCheckIn"])
+        self.assertEqual(self.calls[-1][2]["availableServices"], [])
         # Discovery is paced: an immediate second call does nothing.
         self.assertEqual(bs.maintain(queues, threading.Lock(), None, None, log=lambda m: None, now=1_001), 0)
         # Once v3 stops listing the queue, it is retired after the grace period.
@@ -75,6 +76,17 @@ class OwnerSessionTests(unittest.TestCase):
     def test_no_session_does_nothing(self):
         bs.install(None)
         self.assertEqual(bs.maintain({}, threading.Lock(), None, None), 0)
+
+
+class PairingTests(unittest.TestCase):
+    def test_a_pairing_lasts_as_long_as_the_bridge_runs(self):
+        import sentienta_bridge as bridge
+        state = {}
+        secret, expires = bridge.get_or_create_active_bridge_secret(state, 1_000)
+        self.assertEqual(expires, 0)
+        self.assertEqual(bridge.get_or_create_active_bridge_secret(state, 1_000 + 30 * 86400)[0], secret)
+        state["paired_principal"] = "sub:a"
+        self.assertTrue(bridge.pairing_account_conflict(state, "sub:b"))
 
 
 class IdleQueueTests(unittest.TestCase):
