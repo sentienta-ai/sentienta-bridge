@@ -243,6 +243,22 @@ def main() -> int:
         )
         active_queries[(seed.team_name, seed.query_id)] = seed
 
+    import bridge_saved_sign_in
+    if args.forget_sign_in:
+        bridge_saved_sign_in.forget()
+    restored = bridge_saved_sign_in.restore(
+        pairing_state, query_endpoint=args.query_endpoint, services=bridge.compute_available_services(selected_services),
+        log=lambda message: print(message, flush=True))
+    if restored:
+        # The owner's standing queue, which the page registers when it pairs.
+        now_restored = time.time()
+        standing = bridge.ActiveQuery(
+            team_name="v3-account-services", query_id=f"v3-account:{restored.user_id}", user_id=restored.user_id,
+            dialog_index=-1, registered_ts=now_restored, last_seen_ts=now_restored,
+            # Not polled until the sign-in is renewed, within the first seconds.
+            next_bridge_poll_ts=now_restored + 5, last_bridge_activity_ts=now_restored)
+        active_queries[(standing.team_name, standing.query_id)] = standing
+
     try:
         server = bridge.start_registration_server(
             port=args.listen_port,

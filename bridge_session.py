@@ -5,8 +5,9 @@ token. The Bridge then renews its own short-lived sign-in token, keeps every wor
 queue's credentials current, and asks v3 which queues have pending work (the same
 question the page asks), so the page does not need to stay open.
 
-The refresh token is held in memory only: it is never written to disk or logged,
-and a Bridge restart requires pairing again.
+The refresh token is never logged. It is kept on this computer so a restart reconnects by
+itself: encrypted on Windows, readable only by the Bridge's own account elsewhere (see
+bridge_saved_sign_in).
 """
 from __future__ import annotations
 
@@ -82,6 +83,10 @@ class OwnerSession:
             data=json.dumps({"AuthFlow": "REFRESH_TOKEN_AUTH", "ClientId": self.client_id,
                              "AuthParameters": {"REFRESH_TOKEN": self._refresh_token}}),
             timeout=REQUEST_TIMEOUT)
+        if response.status_code == 400 and "NotAuthorized" in str(getattr(response, "text", "")):
+            # Signed out, or the sign-in ran out: a saved copy is of no more use.
+            import bridge_saved_sign_in
+            bridge_saved_sign_in.forget()
         if response.status_code != 200:
             raise RuntimeError(f"Sign-in renewal was refused ({response.status_code}); pair the Bridge again.")
         result = (response.json() or {}).get("AuthenticationResult") or {}

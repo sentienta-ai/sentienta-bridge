@@ -354,6 +354,8 @@ def parse_args() -> argparse.Namespace:
         default=int(os.getenv("SENTIENTA_BRIDGE_PASSCODE_TTL_SECS", "43200")),
         help="Pairing passcode TTL in seconds (default: 43200 / 12 hours). Use 0 for no expiry.",
     )
+    p.add_argument("--forget-sign-in", action="store_true",
+                   help="Delete the sign-in saved on this computer and start unpaired, for example to connect a different account.")
     p.add_argument("--poll-ms", type=int, default=250)
     p.add_argument("--max-chars-default", type=int, default=40000)
     p.add_argument("--max-chars-hard", type=int, default=500000)
@@ -1333,11 +1335,6 @@ async function decide(decision) {{
                 return
 
             if self.path == "/unpair":
-                try:
-                    import bridge_session
-                    bridge_session.install(None)
-                except Exception:
-                    pass
                 header_secret = str(self.headers.get("X-Bridge-Secret", "")).strip()
                 payload_secret = str(payload.get("bridgeSecret", "")).strip()
                 expected_secret = str(pairing_state.get("bridge_secret", "") or "").strip()
@@ -1353,6 +1350,10 @@ async function decide(decision) {{
                 pairing_state["bridge_secret"] = ""
                 pairing_state["bridge_secret_expires_at"] = 0
                 pairing_state["paired_at"] = 0
+                import bridge_saved_sign_in
+                import bridge_session
+                bridge_session.install(None)
+                bridge_saved_sign_in.forget()
                 pairing_state["paired_principal"] = ""
                 pairing_state["paired_account_label"] = ""
                 with lock:
@@ -1801,6 +1802,13 @@ async function decide(decision) {{
                         user_id=user_id, refresh_token=refresh_token, client_id=client_id, region=region,
                         v3_endpoint=v3_endpoint, id_token=id_token,
                         services=compute_available_services(selected_services)))
+                    import bridge_saved_sign_in
+                    bridge_saved_sign_in.save({
+                        "user_id": user_id, "refresh_token": refresh_token, "client_id": client_id, "region": region,
+                        "v3_endpoint": v3_endpoint, "bridge_secret": expected_secret,
+                        "principal": str(pairing_state.get("paired_principal") or ""),
+                        "account_label": str(pairing_state.get("paired_account_label") or "")},
+                        log=lambda message: print(message, flush=True))
             record_bridge_debug_event(
                 pairing_state,
                 "register_query",

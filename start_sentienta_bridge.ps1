@@ -20,4 +20,5 @@ python $BridgeScript `
   --service openclaw_exec `
   --service native_browser `
   --openclaw-cli $OpenClawCli `
-  --listen-port $ListenPort
+  --listen-port $ListenPort `
+  @args

@@ -1,5 +1,11 @@
 # Sentienta Bridge Release Notes
 
+## December 14, 2026 - Staying Connected
+
+- A pairing lasts as long as the Bridge runs. It used to end after 8 hours, although the Bridge itself stayed signed in.
+- The Bridge keeps its v3 sign-in on the computer or server it runs on and reconnects by itself after a restart. The file is encrypted on Windows; on Linux and macOS only the account running the Bridge can read it. The saved sign-in is deleted when you disconnect the Bridge or Sentienta refuses it; `--forget-sign-in` deletes it on request.
+- The Bridge tells Sentienta which services it offers each time it checks in.
+
 ## November 24, 2026 - Sites You Sign In To
 
 - One dedicated browser profile keeps your sign-ins on this computer, separate from your everyday browser. When Sentienta asks (or you choose), the Bridge opens a visible window at a site; you sign in by hand and close it. The Bridge never sees or stores your password, and the site is added to your approved sites (`~/.sentienta-bridge/browser-prototype/approved_sites.json`).
