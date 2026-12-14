@@ -29,6 +29,7 @@ When upgrading, replace `sentienta_bridge.py`, `sentienta_bridge_v2.py`, and `se
 - `sentienta_bridge_enterprise.py` - headless Enterprise Bridge entry point
 - `requirements-enterprise.txt` - Enterprise Bridge dependencies
 - `start_sentienta_bridge.ps1` and `start_sentienta_bridge.cmd` - Windows personal-bridge launchers
+- `start_sentienta_bridge_by_link.cmd` - double-click to start the bridge on Windows and connect it to Sentienta v3 by link; it reconnects by itself on later starts
 - `RELEASE_NOTES.md` - current release changes
 
 ## Requirements
