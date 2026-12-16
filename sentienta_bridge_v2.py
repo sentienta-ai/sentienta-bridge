@@ -249,7 +249,7 @@ def main() -> int:
         bridge_saved_sign_in.forget()
         bridge_device.forget()
     restored = bridge_saved_sign_in.restore(
-        pairing_state, query_endpoint=args.query_endpoint, services=bridge.compute_available_services(selected_services),
+        pairing_state, query_endpoint=args.query_endpoint, services=bridge.check_in_services(selected_services),
         log=lambda message: print(message, flush=True))
     if restored:
         # The owner's standing queue, which the page registers when it pairs.
@@ -295,7 +295,7 @@ def main() -> int:
     bridge.log(f"[bridge-v2] started bridge_id={args.bridge_id}", verbose=True)
     bridge.log("[bridge-v2] accepted_bridge_ids=" + ", ".join(accepted_bridge_ids), verbose=True)
     bridge.log("[bridge-v2] selected_services=" + ", ".join(selected_services), verbose=True)
-    bridge_device.start(by_link=args.connect_by_link, services=bridge.compute_available_services(selected_services),
+    bridge_device.start(by_link=args.connect_by_link, services=bridge.check_in_services(selected_services),
                         accepted=accepted_bridge_ids, endpoint=args.connect_endpoint, site=args.connect_site,
                         log=lambda message: print(message, flush=True))
 

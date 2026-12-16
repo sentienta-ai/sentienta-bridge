@@ -1,5 +1,12 @@
 # Sentienta Bridge Release Notes
 
+## December 16, 2026 - Doing a Setup Together
+
+- **Do it with me** on a Sentienta step opens one visible window on your computer and clicks through that site's setup while you watch (`browser.site_guide`). It starts only when you press it, and Stop or closing the window ends it.
+- The Bridge itself decides what may be pressed. Signing in, paying, buying, publishing, sending, deleting, agreeing, confirming and allowing access are left to you. It types only words from the step you read, and leaves pages with password, card or bank fields to you.
+- Other sites are never operated. When a setup leads to one, or a site does not accept a window driven for you, an ordinary window opens there that nothing reads or controls; close it and the setup carries on.
+- Presses are logged in `site_actions.log`.
+
 ## December 14, 2026 - Staying Connected
 
 - A Bridge on a server connects by link: start it with `--connect-by-link`, open the link in any browser signed in to Sentienta v3, and choose Approve. It gets a sign-in of its own, limited to Bridge work, that lasts until you remove the Bridge in Connectivity.

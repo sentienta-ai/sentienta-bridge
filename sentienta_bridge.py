@@ -671,6 +671,11 @@ def compute_available_services(selected_services: List[str]) -> List[str]:
 
 
 
+def check_in_services(selected_services: List[str]) -> List[str]:
+    """What this Bridge tells Sentienta it can do, including abilities older Bridges lack."""
+    return compute_available_services(selected_services) + (["site_guide"] if NATIVE_BROWSER_SERVICE in selected_services else [])
+
+
 def format_available_service_names(selected_services: List[str]) -> str:
     labels = {
         NATIVE_BROWSER_SERVICE: "Native Browser",
@@ -1816,7 +1821,7 @@ async function decide(decision) {{
                     bridge_session.install(bridge_session.OwnerSession(
                         user_id=user_id, refresh_token=refresh_token, client_id=client_id, region=region,
                         v3_endpoint=v3_endpoint, id_token=id_token,
-                        services=compute_available_services(selected_services)))
+                        services=check_in_services(selected_services)))
                     import bridge_saved_sign_in
                     bridge_saved_sign_in.save({
                         "user_id": user_id, "refresh_token": refresh_token, "client_id": client_id, "region": region,
@@ -7871,8 +7876,8 @@ def execute_native_browser_call(call: BridgeCall, roots: List[Path]) -> Dict[str
             # Sites the owner signed in to: one saved-sign-in profile, used out of sight.
             global _SITE_BROWSER
             if _SITE_BROWSER is None:
-                from sentienta_site_browser import SiteBrowser
-                _SITE_BROWSER = SiteBrowser()
+                from sentienta_site_guide import GuidedSiteBrowser
+                _SITE_BROWSER = GuidedSiteBrowser()
             worker = _SITE_BROWSER
         elif str(call.tool or "").strip() == "browser.read_url":
             # Reading for a remote team runs out of sight: a headless worker of its own.

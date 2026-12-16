@@ -43,6 +43,7 @@ SUPPORTED_BROWSER_TOOLS = {
     "browser.site_prepare",
     "browser.site_submit",
     "browser.site_list",
+    "browser.site_guide",
     "browser.activate_action",
     "browser.begin_auth_handoff",
     "browser.end_auth_handoff",
